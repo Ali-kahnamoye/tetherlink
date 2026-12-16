@@ -8,8 +8,8 @@ with no trial timer and no license. Both ends are written in Rust.
   Java shell for the Android lifecycle and UI.
 - **Windows client** — a single-file Rust/egui app that finds the phone over adb, forwards the proxy
   ports, runs a byte-counting relay on `127.0.0.1:8890`, and sets/restores the Windows system proxy
-  (WinINET). It health-checks the link by speaking a real `CONNECT`, reconnects on drop, and restores
-  the previous proxy settings when you disconnect or close it.
+  (WinINET). It health-checks the link end to end, re-creates adb forwards when they vanish,
+  reconnects on drop, and restores the previous proxy settings when you disconnect or close it.
 
 ## Downloads
 
@@ -17,14 +17,14 @@ Get the two files from the [latest release](../../releases/latest):
 
 | File | What it is |
 |---|---|
-| `TetherLink-2.1.1-win-x64.exe` | Windows client (no installer, no dependencies) |
-| `TetherLink-2.1.1.apk` | Android app (`arm64-v8a` + `x86_64`) |
+| `TetherLink-2.2.0-win-x64.exe` | Windows client (no installer, no dependencies) |
+| `TetherLink-2.2.0.apk` | Android app (`arm64-v8a` + `x86_64`) |
 
 ## How it works
 
 ```
 [Windows apps] -> WinINET proxy 127.0.0.1:8890
-                    -> relay (byte counters, health check)
+                    -> relay (byte counters, end-to-end health check)
                     -> adb forward tcp:8888
                     -> phone: Rust proxy (HTTP CONNECT + SOCKS5)
                     -> mobile data / Wi-Fi
@@ -36,11 +36,20 @@ tethering. No root is required on the phone.
 ## Quick start
 
 1. Enable **USB debugging** on the phone and connect the cable.
-2. Sideload the APK, open **TetherLink**, and tap **Start service**. Keep the notification alive.
-3. Run `TetherLink-2.1.1-win-x64.exe` and press **Connect**.
+2. Install the APK, open **TetherLink**, and tap **Start service**. Keep the notification alive.
+3. Run `TetherLink-2.2.0-win-x64.exe` and press **Connect**.
 
-The client can also push the APK to `Download/` if the app is missing, open the app on the phone,
-and pick the phone IP automatically for LAN mode.
+The client can also push the APK to `Download/` if the app is missing, open the app on the phone
+(`am start-foreground-service` first, then the activity), and detect the phone IP for LAN mode.
+
+### Reliability
+
+- The Windows proxy is written **only after** the whole chain answers a real `CONNECT`
+  (`relay -> adb forward -> phone proxy`). If the phone does not answer, your settings are untouched.
+- If the client ever dies while connected, the next start detects the leftover proxy
+  (`127.0.0.1:8890`) and restores your normal internet settings automatically.
+- The watchdog probes the relay (exactly the path browsers use), re-creates adb forwards when the
+  adb server restarts, and relaunches the phone service before giving up.
 
 ### Modes
 
@@ -51,23 +60,20 @@ and pick the phone IP automatically for LAN mode.
 ## Limitations
 
 - Coverage is at the **system proxy** level: browsers, Edge/Chrome, Office and most WinINET apps.
-  Apps that ignore the Windows proxy (Telegram Desktop, some launchers/games) need the SOCKS5
-  endpoint directly: `127.0.0.1:1080`.
+  Apps that ignore the Windows proxy need the SOCKS5 endpoint directly: `127.0.0.1:1080`.
 - There is no TUN/full-tunnel mode yet.
-- The APK is sideloaded. Some OEM ROMs (e.g. MIUI/HyperOS) block adb installs until
-  *Developer options → Install via USB* is enabled; installing by tapping the APK in the file
-  manager always works if the ROM allows unknown sources for that app.
-- The Android build in this release was validated with the device's own `PackageParser` and the
-  system installer, but installs were blocked on the test device by a ROM policy, so the on-device
-  runtime test of the APK is pending.
+- Fresh installs of the APK are sideloaded. Some OEM ROMs (e.g. MIUI/HyperOS) block **adb installs**
+  until *Developer options → Install via USB* is enabled; installing by tapping the APK in a file
+  manager works when the ROM allows unknown sources for that app. **Updates are fine**: `adb install -r`
+  works once the app is installed.
 
 ## Build from source
 
 Windows client (Rust ≥ 1.75, MSVC): `cargo build --release` in the desktop crate.
 
 Android core: `cargo build --release --target aarch64-linux-android` (and `x86_64-linux-android`)
-with an NDK r27 toolchain; the resulting binary is packed as
-`lib/arm64-v8a/libtetherlinkd.so` next to the thin Java shell and signed with `apksigner`.
+with an NDK r27 toolchain; the resulting binary is packed as `lib/arm64-v8a/libtetherlinkd.so`
+next to the thin Java shell and signed with `apksigner`.
 
 ## License
 
